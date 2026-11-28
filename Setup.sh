@@ -1,7 +1,6 @@
 cat <<'EOF' > Setup.sh
 #!/bin/bash
 set -e
-
 mkdir -p /etc/xray /etc/slowdns /etc/tunnel /usr/local/bin
 touch /etc/tunnel/vless.db /etc/tunnel/trojan.db
 echo "art99.my.id" > /etc/xray/domain
@@ -138,3 +137,32 @@ JSON
 
 /usr/local/bin/xray run -test -config /usr/local/etc/xray/config.json
 systemctl daemon-reload && systemctl enable --now xray
+pkill -f dnstt-server || true
+mkdir -p /etc/slowdns /usr/local/bin
+echo "ns.art99.my.id" > /etc/slowdns/ns
+[ ! -f /usr/local/bin/dnstt-server ] && wget -qO /usr/local/bin/dnstt-server https://dnstt.network/dnstt-server-linux-amd64
+chmod +x /usr/local/bin/dnstt-server
+if [ ! -f /etc/slowdns/server.key ]; then
+  /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/slowdns/server.key -pubkey-file /etc/slowdns/server.pub
+fi
+
+cat <<'EOF' > /etc/systemd/system/dnstt-server.service
+[Unit]
+Description=DNSTT SlowDNS Server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/dnstt-server -udp :5300 -privkey-file /etc/slowdns/server.key ns.art99.my.id 127.0.0.1:22
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300
+systemctl daemon-reload
+systemctl enable --now dnstt-server
+echo "STATUS DNSTT: $(systemctl is-active dnstt-server)"
+echo "PUBLIC KEY  : $(cat /etc/slowdns/server.pub)"
