@@ -95,3 +95,46 @@ chmod +x /usr/local/bin/menu
 echo "SEMUA SERVICE AKTIF! Ketik 'menu' untuk membuka panel."
 EOF
 chmod +x Setup.sh && ./Setup.sh && menu
+mkdir -p /usr/local/etc/xray
+bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+INIT_UUID=$(cat /proc/sys/kernel/random/uuid)
+
+cat <<JSON > /usr/local/etc/xray/config.json
+{
+  "inbounds": [
+    {
+      "port": 80,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          { "id": "$INIT_UUID" }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "/vless" }
+      }
+    },
+    {
+      "port": 8080,
+      "protocol": "trojan",
+      "settings": {
+        "clients": [
+          { "password": "$INIT_UUID" }
+        ]
+      },
+      "streamSettings": {
+        "network": "ws",
+        "wsSettings": { "path": "/trojan" }
+      }
+    }
+  ],
+  "outbounds": [
+    { "protocol": "freedom" }
+  ]
+}
+JSON
+
+/usr/local/bin/xray run -test -config /usr/local/etc/xray/config.json
+systemctl daemon-reload && systemctl enable --now xray
